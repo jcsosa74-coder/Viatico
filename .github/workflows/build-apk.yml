@@ -21,7 +21,7 @@ jobs:
       - name: Preparar app
         run: |
           mkdir www
-          cp index.html manifest.json sw.js icon-192.png icon-512.png www/
+          cp index.html www/
           npm init -y
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "Viaticos Evercomm" com.evercomm.viaticos --web-dir=www
@@ -30,14 +30,37 @@ jobs:
         run: |
           pip install pillow
           python3 - <<'EOF'
+          import re, base64, io, os
           from PIL import Image
-          import shutil
+          h = open('index.html', encoding='utf-8').read()
+          icon = Image.new('RGB', (512, 512), (11, 107, 203))
+          for m in re.finditer(r'data:image/png;base64,([A-Za-z0-9+/=]+)', h):
+              try:
+                  im = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert('RGBA')
+              except Exception:
+                  continue
+              a = im.getchannel('A')
+              if a.getextrema()[0] < 250:
+                  wh = Image.new('RGBA', im.size, (255, 255, 255, 255))
+                  wh.putalpha(a)
+                  w = 400
+                  wh = wh.resize((w, int(wh.height * w / wh.width)))
+                  icon = Image.new('RGBA', (512, 512), (11, 107, 203, 255))
+                  icon.alpha_composite(wh, ((512 - w) // 2, (512 - wh.height) // 2))
+                  break
+              elif im.width >= 192:
+                  icon = im
+                  break
+          icon = icon.convert('RGB').resize((512, 512))
           r = 'android/app/src/main/res'
-          shutil.rmtree(r + '/mipmap-anydpi-v26', ignore_errors=True)
-          im = Image.open('icon-512.png')
+          for d in os.listdir(r):
+              if d.startswith('mipmap-') and d.endswith('anydpi-v26'):
+                  import shutil
+                  shutil.rmtree(os.path.join(r, d))
           for d, s in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
+              os.makedirs(f'{r}/mipmap-{d}', exist_ok=True)
               for n in ('ic_launcher', 'ic_launcher_round', 'ic_launcher_foreground'):
-                  im.resize((s, s)).save(f'{r}/mipmap-{d}/{n}.png')
+                  icon.resize((s, s)).save(f'{r}/mipmap-{d}/{n}.png')
           EOF
       - name: Compilar
         run: |
